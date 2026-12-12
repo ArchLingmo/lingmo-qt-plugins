@@ -21,6 +21,8 @@ public:
     {
         Q_UNUSED(key)
         Q_UNUSED(paramList)
+        if (PlatformTheme::loadingPortalTheme)
+            return nullptr;
         return new PlatformTheme;
     }
 };

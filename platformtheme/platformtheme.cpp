@@ -4,6 +4,7 @@
 #include "qdbusmenubar_p.h"
 
 #include <QApplication>
+#include <QFileInfo>
 #include <QFont>
 #include <QPalette>
 #include <QString>
@@ -19,6 +20,7 @@
 #include <private/qwindow_p.h>
 #include <private/qguiapplication_p.h>
 #include <qpa/qwindowsysteminterface.h>
+#include <qpa/qplatformthemefactory_p.h>
 
 // Qt DBus
 #include <QDBusConnection>
@@ -83,6 +85,9 @@ PlatformTheme::PlatformTheme()
 
     QCoreApplication::setAttribute(Qt::AA_DontUseNativeMenuBar, false);
     setQtQuickControlsTheme();
+    // It asks the portal its version without waiting: with no answer yet, the
+    // first picker opened would be Qt's own
+    QMetaObject::invokeMethod(this, [this] { portalTheme(); }, Qt::QueuedConnection);
 }
 
 PlatformTheme::~PlatformTheme()
@@ -145,6 +150,45 @@ const QFont* PlatformTheme::font(Font type) const
     }
 
     return QPlatformTheme::font(type);
+}
+
+bool PlatformTheme::loadingPortalTheme = false;
+
+// Qt ships a theme plugin that opens the file picker through the portal; only
+// its dialog is used. nullptr without a portal (Qt's own picker opens then).
+QPlatformTheme *PlatformTheme::portalTheme() const
+{
+    if (m_portalTheme)
+        return m_portalTheme.get();
+    // The portal's own processes draw the picker: they can't ask themselves
+    if (QFileInfo(QCoreApplication::applicationFilePath()).fileName().startsWith(QLatin1String("xdg-desktop-portal")))
+        return nullptr;
+    const QString portal = QStringLiteral("org.freedesktop.portal.Desktop");
+    QDBusConnectionInterface *bus = QDBusConnection::sessionBus().interface();
+    if (!bus || (!bus->isServiceRegistered(portal) && !bus->activatableServiceNames().value().contains(portal)))
+        return nullptr;
+    loadingPortalTheme = true;
+    m_portalTheme.reset(QPlatformThemeFactory::create(QStringLiteral("xdgdesktopportal")));
+    loadingPortalTheme = false;
+    return m_portalTheme.get();
+}
+
+bool PlatformTheme::usePlatformNativeDialog(DialogType type) const
+{
+    if (type == FileDialog) {
+        if (QPlatformTheme *portal = portalTheme())
+            return portal->usePlatformNativeDialog(type);
+    }
+    return QPlatformTheme::usePlatformNativeDialog(type);
+}
+
+QPlatformDialogHelper *PlatformTheme::createPlatformDialogHelper(DialogType type) const
+{
+    if (type == FileDialog) {
+        if (QPlatformTheme *portal = portalTheme())
+            return portal->createPlatformDialogHelper(type);
+    }
+    return QPlatformTheme::createPlatformDialogHelper(type);
 }
 
 QPlatformMenuBar *PlatformTheme::createPlatformMenuBar() const
