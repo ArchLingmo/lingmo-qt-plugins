@@ -160,8 +160,12 @@ QPlatformTheme *PlatformTheme::portalTheme() const
 {
     if (m_portalTheme)
         return m_portalTheme.get();
-    // The portal's own processes draw the picker: they can't ask themselves
-    if (QFileInfo(QCoreApplication::applicationFilePath()).fileName().startsWith(QLatin1String("xdg-desktop-portal")))
+    // The portal's own processes draw the picker: they can't ask themselves.
+    // Neither can KWin: the portal's backends (GTK's, KDE's) are Wayland clients of
+    // KWin, so a KWin waiting on the portal at login waits on itself, and the session
+    // stalls for D-Bus' 25 s timeout before the desktop appears.
+    const QString exe = QFileInfo(QCoreApplication::applicationFilePath()).fileName();
+    if (exe.startsWith(QLatin1String("xdg-desktop-portal")) || exe.startsWith(QLatin1String("kwin")))
         return nullptr;
     const QString portal = QStringLiteral("org.freedesktop.portal.Desktop");
     QDBusConnectionInterface *bus = QDBusConnection::sessionBus().interface();
